@@ -54,13 +54,13 @@ _USER_CODE_SEPARATORS = re.compile(r"[\s-]+")
 
 
 def _hermes_plugin_data_dir() -> Path | None:
-    """Return ``plugin_data_dir("hermagotchi")`` when the Hermes API is importable."""
+    """Return the active profile's plugin data directory when Hermes is hosting us."""
+
+    from . import hermes_adapter
 
     try:
-        from plugins.plugin_storage import plugin_data_dir
-
-        return plugin_data_dir("hermagotchi")
-    except Exception:
+        return hermes_adapter.data_dir()
+    except ImportError:
         return None
 
 

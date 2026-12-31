@@ -71,8 +71,8 @@ def test_manifest_names_the_plugin_and_api_file():
 def test_module_exports_apirouter_with_health_and_status():
     from fastapi import APIRouter
 
-    assert isinstance(plugin_api.router, APIRouter)
-    paths = {route.path for route in plugin_api.router.routes}
+    assert isinstance(plugin_api._routes, APIRouter)
+    paths = {route.path for route in plugin_api._routes.routes}
     assert "/health" in paths
     assert "/status" in paths
 
@@ -165,7 +165,7 @@ def test_status_endpoint_uses_module_router_dependency_override():
     )
 
     app = FastAPI()
-    app.include_router(plugin_api.router, prefix="/api/plugins/hermagotchi")
+    app.include_router(plugin_api._routes, prefix="/api/plugins/hermagotchi")
     app.dependency_overrides[plugin_api.get_client] = lambda: game_client
     client = TestClient(app)
 

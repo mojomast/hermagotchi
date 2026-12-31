@@ -36,41 +36,22 @@ def _load_plugin_module():
     return module
 
 
-class ToolsetContext:
-    """Mock Hermes 0.21 PluginContext: ``toolset`` is a required argument."""
-
-    def __init__(self) -> None:
-        self.tools: dict[str, dict] = {}
-        self.skills: list[tuple[str, str]] = []
-
-    def register_tool(self, name, toolset, schema, handler, **kwargs) -> None:
-        self.tools[name] = {
-            "toolset": toolset,
-            "schema": schema,
-            "handler": handler,
-            **kwargs,
-        }
-
-    def register_skill(self, name, path, **kwargs) -> None:
-        self.skills.append((name, str(path)))
-
-
-def test_register_passes_the_hermagotchi_toolset_to_a_021_context() -> None:
+def test_sdk_tools_keep_the_hermagotchi_toolset() -> None:
     module = _load_plugin_module()
-    ctx = ToolsetContext()
 
-    plugin_id = module.register(ctx)
-
-    assert plugin_id == "hermagotchi"
-    assert tuple(ctx.tools) == EXPECTED_TOOLS
-    assert len(ctx.tools) == 8
-    for entry in ctx.tools.values():
-        assert entry["toolset"] == "hermagotchi"
-        assert callable(entry["handler"])
-        assert entry["schema"]["required"] == ["op"]
-    assert len(ctx.skills) == 1
-    assert ctx.skills[0][0] == "hermagotchi"
-    assert Path(ctx.skills[0][1]).name == "SKILL.md"
+    assert module.PLUGIN_ID == "hermagotchi"
+    assert not hasattr(module, "register")
+    entries = module.plugin.tools
+    assert tuple(entry.name for entry in entries) == EXPECTED_TOOLS
+    assert len(entries) == 8
+    for entry in entries:
+        assert entry.toolset == "hermagotchi"
+        assert callable(entry.function)
+        assert entry.params.model_json_schema()["required"] == ["op"]
+    skills = list(module.plugin.extensions)
+    assert len(skills) == 1
+    assert skills[0].name == "hermagotchi"
+    assert (ROOT / skills[0].path).is_file()
 
 
 def test_default_policy_is_fail_closed_and_matches_contract_defaults() -> None:

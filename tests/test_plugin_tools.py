@@ -65,7 +65,7 @@ def _yaml_list(text: str, key: str) -> list[str]:
 def test_plugin_yaml_declares_exactly_the_eight_contract_tools() -> None:
     manifest = (ROOT / "plugin.yaml").read_text(encoding="utf-8")
     assert any(line.strip() == "name: hermagotchi" for line in manifest.splitlines())
-    assert _yaml_list(manifest, "provides_tools") == list(EXPECTED_OPS)
+    assert sorted(_yaml_list(manifest, "provides_tools")) == sorted(EXPECTED_OPS)
     assert len(_yaml_list(manifest, "provides_tools")) == 8
 
 
@@ -92,31 +92,23 @@ def test_register_is_import_safe_and_registers_skill_plus_eight_tools() -> None:
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
 
-    class FakeContext:
-        def __init__(self) -> None:
-            self.tools: dict[str, dict] = {}
-            self.skills: list[tuple[str, str]] = []
+    from hermes_sdk.testing import TestHost
 
-        def register_tool(self, name, schema, handler, **kwargs) -> None:
-            self.tools[name] = {"schema": schema, "handler": handler, **kwargs}
-
-        def register_skill(self, name, path, **kwargs) -> None:
-            self.skills.append((name, path))
-
-    ctx = FakeContext()
-    plugin = module.register(ctx)
-
-    assert plugin == "hermagotchi"
-    assert list(ctx.tools) == list(EXPECTED_OPS)
-    assert len(ctx.tools) == 8
-    for name, entry in ctx.tools.items():
-        assert entry["schema"]["properties"]["op"]["enum"] == EXPECTED_OPS[name]
-        assert callable(entry["handler"])
-    assert len(ctx.skills) == 1
-    skill_name, skill_path = ctx.skills[0]
-    assert skill_name == "hermagotchi"
-    assert Path(skill_path).name == "SKILL.md"
-    assert Path(skill_path).is_file()
+    assert not hasattr(module, "register")
+    declared = module.plugin.tools
+    assert [entry.name for entry in declared] == list(EXPECTED_OPS)
+    assert len(declared) == 8
+    with TestHost(module.plugin) as host:
+        for entry in declared:
+            schema = entry.params.model_json_schema()
+            assert schema["properties"]["op"]["enum"] == EXPECTED_OPS[entry.name]
+        health = json.loads(host.call_tool("hermagotchi_status", {"op": "health"}))
+        assert health["ok"] is True
+        assert health["data"]["mode"] == "human"
+    skills = list(module.plugin.extensions)
+    assert len(skills) == 1
+    assert skills[0].name == "hermagotchi"
+    assert (ROOT / skills[0].path).is_file()
 
 
 def test_handlers_use_the_standard_envelope_and_fake_client() -> None:

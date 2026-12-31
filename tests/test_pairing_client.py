@@ -509,20 +509,16 @@ def test_status_schema_exposes_pair_and_keeps_eight_tools() -> None:
     assert len(tools.HANDLERS) == 8
 
 
-def test_default_session_path_uses_plugin_data_dir(monkeypatch, tmp_path: Path) -> None:
-    import sys
-    import types
+def test_default_session_path_uses_plugin_data_dir(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from game_client import hermes_adapter
 
     target = tmp_path / "plugin-data" / "hermagotchi"
-    storage = types.ModuleType("plugins.plugin_storage")
-    storage.plugin_data_dir = lambda name: target if name == "hermagotchi" else (_ for _ in ()).throw(AssertionError(name))
-    plugins = types.ModuleType("plugins")
-    plugins.plugin_storage = storage
-    monkeypatch.setitem(sys.modules, "plugins", plugins)
-    monkeypatch.setitem(sys.modules, "plugins.plugin_storage", storage)
     environ = {}
-    assert auth_mod.data_dir(environ) == target
-    assert auth_mod.default_session_path(environ) == target / "session.json"
+    with hermes_adapter.bind(SimpleNamespace(data_dir=target)):
+        assert auth_mod.data_dir(environ) == target
+        assert auth_mod.default_session_path(environ) == target / "session.json"
 
 
 def test_default_session_path_finds_legacy_plugins_data(monkeypatch, tmp_path: Path) -> None:
