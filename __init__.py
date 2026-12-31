@@ -1,18 +1,19 @@
 """Hermagotchi Hermes plugin entrypoint.
 
-``register(ctx)`` only declares the skill and the frozen eight composable
-tools. Importing this module is side-effect free: it performs no network I/O and
-does not require Hermes to be installed.
+The SDK ``plugin`` declares the skill and the frozen eight composable
+tools. Importing this module is side-effect free and performs no network I/O.
 """
 
 from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Any
+from hermes_sdk import Plugin, SetupContext
+
 
 _ROOT = Path(__file__).resolve().parent
-if str(_ROOT) not in sys.path:
+_root_was_on_path = str(_ROOT) in sys.path
+if not _root_was_on_path:
     sys.path.insert(0, str(_ROOT))
 
 try:  # Imported as a package (``hermagotchi``).
@@ -20,32 +21,62 @@ try:  # Imported as a package (``hermagotchi``).
     from .tools import HANDLERS
 except ImportError:  # Imported directly from the plugin root.
     from schemas import TOOL_NAMES, TOOL_SCHEMAS
-    from tools import HANDLERS
+    import importlib.util
+
+    _tools = sys.modules.get("tools")
+    if _tools is None or Path(getattr(_tools, "__file__", "") or "").resolve() != _ROOT / "tools.py":
+        _spec = importlib.util.spec_from_file_location("_hermagotchi_local_tools", _ROOT / "tools.py")
+        _tools = importlib.util.module_from_spec(_spec)
+        sys.modules[_spec.name] = _tools
+        _spec.loader.exec_module(_tools)
+    HANDLERS = _tools.HANDLERS
+
+if "__path__" in globals():
+    from .game_client import hermes_adapter as _sdk
+else:
+    from game_client import hermes_adapter as _sdk
 
 PLUGIN_ID = "hermagotchi"
 SKILL_PATH = _ROOT / "skills" / "hermagotchi" / "SKILL.md"
 
 
-def register(ctx: Any) -> str:
-    """Register the Hermagotchi skill and its eight tools with Hermes."""
+plugin = Plugin()
 
-    getter = getattr(ctx, "get_config", None)
-    if callable(getter):
+
+def setup(ctx: SetupContext):
+    try:
+        from . import online_client as _online
+    except ImportError:
+        import online_client as _online
+
+    def get_setting(key, default=None):
         try:
-            from . import online_client as _online
+            current = _sdk.services()
         except ImportError:
-            import online_client as _online
-        _online.install_settings_getter(lambda key, default=None: getter(key, default))
+            current = ctx.services
+        return current.settings.get(key, default)
 
-    for name in TOOL_NAMES:
-        ctx.register_tool(
-            name=name,
-            toolset=PLUGIN_ID,
-            schema=TOOL_SCHEMAS[name],
-            handler=HANDLERS[name],
-        )
-    ctx.register_skill(name=PLUGIN_ID, path=str(SKILL_PATH))
-    return PLUGIN_ID
+    _online.install_settings_getter(get_setting)
+
+    def cleanup():
+        _online.install_settings_getter(None)
+
+    return cleanup
+
+
+_sdk.activate(plugin, setup)
+
+
+for _name in TOOL_NAMES:
+    _flat = TOOL_SCHEMAS[_name]
+    _sdk.add_tool(
+        plugin,
+        name=_name,
+        toolset=PLUGIN_ID,
+        schema={"name": _name, "description": _flat.get("description", _name), "parameters": _flat},
+        handler=HANDLERS[_name],
+    )
+plugin.skill(PLUGIN_ID, "skills/hermagotchi/SKILL.md")
 
 
 __all__ = [
@@ -54,5 +85,11 @@ __all__ = [
     "TOOL_NAMES",
     "TOOL_SCHEMAS",
     "HANDLERS",
-    "register",
+    "plugin",
 ]
+
+# tools.py shares a name with Hermes's tools package. Keep the plugin root
+# available for lazy imports, but let the host resolve its own packages first.
+if not _root_was_on_path and str(_ROOT) in sys.path:
+    sys.path.remove(str(_ROOT))
+    sys.path.append(str(_ROOT))

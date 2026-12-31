@@ -829,4 +829,8 @@ def create_router(
     return router
 
 
-router = create_router()
+_routes = create_router()
+
+from game_client import hermes_adapter as _sdk  # noqa: E402
+
+dashboard_backend = _sdk.dashboard_backend(_routes)
